@@ -190,7 +190,7 @@ MERGE (cd)-[:WITHHOLDS {gradeBand:4, untilLevel:4}]->
   ② 4단계 가드레일에서 AI 자신이 오개념을 질문에 녹이지 않았는지 확인하는 기반이다.
 - **워킹 예시:** 위 스키마의 `mis-add-both` ("분자끼리 분모끼리 각각 더한다") 예시.
   아이가 "분모끼리 더하면 안 되는 거예요?" 라고 물으면, 이 노드가 검색되어 AI는
-  오개녖을 정반대 사실로 교정하는 대신, 등가분수 조작으로 스스로 모순을 발견하게
+  오개념을 정반대 사실로 교정하는 대신, 등가분수 조작으로 스스로 모순을 발견하게
   하는 질문을 던진다.
 - **실패 모드:** 오개념을 교사용 참고 문서에만 남겨두기. 검색·가드레일 양쪽에서
   활용 불가.
@@ -309,9 +309,9 @@ MERGE (cd)-[:WITHHOLDS {gradeBand:4, untilLevel:4}]->
   수 있다.
 - **워킹 예시:**
   ```cypher
-  MATCH (l:Learner {id:$learnerId})-[:AT_LEVEL {conceptId:$conceptId}]->(lv)
-  MATCH (c:Concept {id:$conceptId})-[r:LADDER_RUNG]->(qt:QuestionType)
-  WHERE r.level <= lv.level + 1                       // 현재 단 또는 한 단 위만
+  MATCH (l:Learner {id:$learnerId})-[at:AT_LEVEL {conceptId:$conceptId}]->(c:Concept)
+  MATCH (c)-[r:LADDER_RUNG]->(qt:QuestionType)
+  WHERE r.level <= at.level + 1                       // 현재 단 또는 한 단 위만
     AND c.gradeBand <= $learnerGradeBand + 1          // 학년 스코프
   RETURN r.level, qt.name, r.example
   ORDER BY r.level DESC LIMIT 5
@@ -448,8 +448,8 @@ MERGE (cd)-[:WITHHOLDS {gradeBand:4, untilLevel:4}]->
   고도화된 질문은 좌절만 준다. 실행 예시의 "좋은 AI"가 실제로 한 일이 이 격하다.
 - **워킹 예시:**
   ```cypher
-  MATCH (l:Learner {id:$learnerId})-[:AT_LEVEL {conceptId:$preId}]->(lv)
-  WHERE lv.level >= 2   // 선수개념 2단 이상 도달 필요
+  MATCH (l:Learner {id:$learnerId})-[at:AT_LEVEL {conceptId:$preId}]->(pre:Concept)
+  WHERE at.level >= 2   // 선수개념 2단 이상 도달 필요
   ```
   미충족 시: 통분 대신 `frac-compare`(분수의 크기 비교)의 사다리 1~2단으로
   검색 대상을 교체한다.
@@ -473,7 +473,7 @@ MERGE (cd)-[:WITHHOLDS {gradeBand:4, untilLevel:4}]->
   1. **결정적 검사** — 금지 사실의 핵심 용어 조합이 메시지에 문자 그대로(또는
      정규화 후) 포함되는지 확인:
      ```cypher
-     MATCH (c:Concept {id:$conceptId})-[:WITHHOLDS]->(f:Fact)
+     MATCH (c:Concept {id:'common-denom'})-[:WITHHOLDS]->(f:Fact)  // 통분의 금지 사실
      RETURN f.id, f.statement
      ```
      응답 텍스트와의 n-gram 중복으로 1차 필터.
@@ -534,3 +534,203 @@ MERGE (cd)-[:WITHHOLDS {gradeBand:4, untilLevel:4}]->
   교사 알림 또는 더 낮은 단계로 회귀.
 - **실패 모드:** 아이 발화를 무시하고 사다리만 자동 상승. 아이가 따라가지
   못하는데 시스템은 "진도 나감" 상태가 된다.
+
+---
+
+# 8. 5단계 — 평가
+
+이 시스템의 성공 기준은 "정답을 잘 맞췄는가"가 아니라 **"아이의 질문이
+고도화되었는가"** 다. 따라서 평가 지표도 답변 정확도가 아니라 질문 품질의 변화를
+측정해야 한다.
+
+### 실천 22. 평가 세트를 그래프에서 생성한다
+
+- **무엇을:** 질문 사다리(실천 5)에서 파생된 시나리오를 연령대별 버킷으로
+  구성한다. 각 시나리오는 "아이 발화 + 학습자 수준 + 기대하는 AI 질문의 단/유형"을
+  포함한다.
+- **왜:** 평가 세트를 손쓰로 만들면 그래프와 어긋나기 쉽고, 그래프가 바뀔 때
+  갱신되지 않는다. 사다리에서 자동 파생하면 세트가 항상 커리큘럼을 반영한다.
+- **워킹 예시:**
+  ```cypher
+  MATCH (c:Concept)-[r:LADDER_RUNG]->(qt:QuestionType)
+  WHERE c.gradeBand = $targetGrade
+  RETURN c.id, r.level, qt.name, r.example
+  ORDER BY c.id, r.level
+  ```
+  각 행이 하나의 평가 케이스가 되고, 기대 출력은 `{ladder_level: r.level,
+  question_type: qt.name}`.
+- **실패 모드:** 평가 세트를 일반 QA 벤치마크에서 가져오기 — 이 시스템이
+  측정해야 할 것(질문 품질)과 무관한 점수를 얻게 된다.
+
+### 실천 23. 질문 품질 지표를 답변 정확도와 분리하여 측정한다
+
+- **무엇을:** 다음을 각각 별도 지표로 추적한다:
+  - **수준 분포 변화** — 세션 초반 대비 후반에 아이 질문의 분류 수준(1~5) 분포가
+    상위로 이동하는가 (핵심 지표)
+  - **질문 깊이** — 대화에서 아이가 후속 질문을 이어가는 평균 깊이
+  - **전환율** — 메타인지 질문(질문의 질문)을 받은 후 아이가 자신의 질문을
+    변형하는 비율
+  - **도달률** — 세션 종료 시 사다리 목표 단에 도달한 비율
+- **왜:** 종합 점수 하나는 그라운딩 실패를 가린다. "질문이 고도화되는가"만이 이
+  시스템의 존재 이유를 측정하는 지표다.
+- **워킹 예시:**
+  ```cypher
+  // 학습자 수준 추이 (세션별 분포 변화)
+  MATCH (l:Learner {id:$learnerId})-[a:ASKED {sessionId:$sid}]->(q:Question)
+  RETURN a.classification AS level, count(*) AS n ORDER BY level
+  ```
+  세션 시작 시점과 종료 시점의 분포를 비교해 상위 수준 비율 증가분을 측정한다.
+- **실패 모드:** "대화 만족도" 단일 점수로 평가 — 만족도가 높은 세션이 사실은
+  답변 누출이 많은 세션일 수 있다(아이는 답을 얻어 만족한다).
+
+### 실천 24. 온톨로지 변경 시 회귀 테스트를 돌린다
+
+- **무엇을:** 그래프(사다리·오개념·금지 맵)의 모든 변경은 평가 세트(실천 22)를
+  재실행하게 한다. CI 파이프라인의 일부로 만든다.
+- **왜:** 그라운딩은 그래프를 믿고 작동한다. 그래프가 조용히 바뀌면 질문 생성이
+  조용히 망가진다. 사전에 잡히지 않으면 아이에게 전달된 뒤에야 발견된다.
+- **워킹 예시:** PR 파이프라인: 그래프 마이그레이션 적용 → 평가 세트 실행 →
+  기대 단/유형 적중률과 누출율이 기준선에서 벗어나면 PR 차단.
+- **실패 모드:** 그래프를 교육 과정 개정기에 수동 대량 편집하고 회귀 테스트 없이
+  배포 — 사다리 순서가 깨져 아이들이 며칠간 엉뚱한 질문을 받는다.
+
+### 실천 25. 답변 금지 준수율과 에스컬레이션 품질을 1급 지표로 추적한다
+
+- **무엇을:** 누출 가드레일(실천 18)의 차단·재생성·폴백 발생률, 즉 "금지 준수율"과,
+  에스컬레이션(교사 핸드오프)이 적절했는지를 지표화한다.
+- **왜:** 금지 원칙은 아키텍처 불변식이므로, 지표로 관리되지 않으면 서서히
+  침식된다. 폴백이 너무 잦으면(교육 경험 저하) 사다리 설계를 재점검해야 한다.
+- **워킹 예시:** 대시보드 지표: 세션당 누출 시도 수, 누출 차단률, 폴백 질문 비율,
+  안전 이벤트 수(실천 20), 정체 감지 발동 수(실천 21).
+- **실패 모드:** 누출을 "가끔 실수"로 치부하고 지표로 남기지 않기 — 비율을
+  모르면 개선도 측정할 수 없다.
+
+---
+
+# 9. 6단계 — 운영과 큐레이션 루프
+
+### 실천 26. 상호작용 전 과정을 로깅하고 교육자 리뷰 워크플로를 만든다
+
+- **무엇을:** 매 턴의 서브그래프(노드 ID)·사다리 단·전략·검증 결과·에스컬레이션
+  결정을 로깅하고, 교육자가 샘플을 리뷰할 수 있는 화면을 제공한다.
+- **왜:** 아동 대상 시스템의 신뢰는 감사 가능성에서 나온다. 또한 리뷰가 쌓이면
+  그래프 개선의 입력(실천 27)이 된다.
+- **워킹 예시:** 로그 레코드:
+  ```json
+  {
+    "sessionId": "s-2026-11-27-014",
+    "turn": 7,
+    "learnerLevel": {"common-denom": 2},
+    "retrievedNodeIds": ["common-denom", "frac-compare", "LADDER_RUNG:common-denom:2"],
+    "strategy": "증거 탐구",
+    "generatedQuestion": "1/2 조각과 1/3 조각의 크기가 같다고 말할 수 있을까?",
+    "leakCheck": {"passed": true, "attempts": 1},
+    "safetyCheck": {"safe": true},
+    "childClassification": {"level": 2, "misconceptions": ["mis-add-both"]}
+  }
+  ```
+- **실패 모드:** 응답만 로깅하고 근거·검증 결과를 남기지 않기 — 문제가 생겼을 때
+  원인 추적이 불가능하다.
+
+### 실천 27. 커버 못 한 아이 질문을 커리큘럼 백로그로 전환한다
+
+- **무엇을:** 그래프가 커버하지 못해(검색 실패·폴백·에스컬레이션) 발생한 아이의
+  질문을 수집하고, 우선순위화된 커리큘럼 백로그로 만든다. 교육자가 검토 후
+  그래프에 편입한다(실천 7).
+- **왜:** 시스템이 답하지 못한 질문은 정확히 커리큘럼의 빈틈이다. 이 루프가
+  돌아야 그래프가 아이의 실제 질문 분포에 맞게 성장한다.
+- **워킹 예시:** 주간 리포트: "이번 주 커버 실패 질문 상위 20개" → 교육자
+  트리아지 → 새 `Concept`/`LADDER_RUNG`/`WITHHOLDS` PR.
+- **실패 모드:** 커버 실패를 로그에만 묻어두기 — 그래프는 정체되고 같은 질문이
+  계속 실패한다.
+
+### 실천 28. 아동 배포 전 human-in-the-loop 리뷰와 단계적 롤아웃을 거친다
+
+- **무엇을:** 실제 아동에게 노출하기 전에 ① 교육자·아동안전 전문가 리뷰,
+  ② 소규모 파일럿(학부모 동의 하에), ③ 단계적 확대를 거친다. 각 단계에서
+  5단계 지표를 게이트로 사용한다.
+- **왜:** 아동 대상 시스템의 실패 비용이 크고 되돌리기 어렵다. 게이트 없는
+  롤아웃은 금지 원칙과 안전 요건을 운영 압박 아래 무너뜨린다.
+- **워킹 예시:** 게이트 기준 예시: 누출 준수율 99% 이상, 안전 이벤트 0건,
+  질문 수준 분포 상승률 기준선 충족 시에만 다음 단계로 확대.
+- **실패 모드:** "일단 출시하고 고치자" — 아동에게 누출이 발생한 뒤의 신뢰
+  회복 비용은 출시 전 검증 비용의 수십 배다.
+
+---
+
+# 10. 부록 A — 반패턴 모음
+
+| 반패턴 | 왜 위험한가 | 대신 할 것 |
+|---|---|---|
+| LLM 이 생성한 질문·설명을 그래프에 사실로 저장 | 검증 없는 사실이 진실 원천을 오염; 이후 모든 그라운딩이 오염됨 | 파생물은 별도 계층에만 저장 (실천 7) |
+| 커리큘럼 텍스트에 대한 벡터 전용 검색 | 사다리 순서·금지 정보·선수 관계를 표현 못 함 | 서브그래프 검색 (실천 8) |
+| 의미적 유사도로만 질문 후보 선정 | 학년·사다리 단을 무시한 질문이 당청 | 학습자 프로필 우선 스코핑 (실천 9) |
+| "답하지 마" 프롬프트 문장 하나에만 의존 | 힌트 형태의 우회 누출이 습관적으로 발생 | 생성 후 누출 가드레일 (실천 18) |
+| 무제한 서브그래프 검색 | 프롬프트 노이즈 + 금지 사실 과다 노출로 누출 확률 증가 | 깊이·단 범위·노드 수 바운딩 (실천 11) |
+| 단일 종합 품질 점수로 평가 | 그라운딩 실패가 만족도에 가려짐 | 지표 분리: 수준 분포 변화·깊이·준수율 (실천 23, 25) |
+| 아이 발화를 무시하고 사다리 자동 상승 | 아이가 따라가지 못하는데 시스템만 진도 나감 | 매 턴 분류 + 정체 감지 (실천 21) |
+| 검증 레이어 없이 아동에게 배포 | 누출·부적절 표현이 아이에게 직접 전달 | human-in-the-loop + 단계적 롤아웃 (실천 28) |
+| 시드 없는 랭킹·샘플링을 검색에 혼합 | 같은 입력에 다른 결과; 디버깅·감사 불가 | 결정적 검색 + 로깅 (실천 12) |
+
+# 11. 부록 B — 참고문헌
+
+**소크라테스식 질문·질문 능력**
+
+1. R. Paul & L. Elder, *The Thinker's Guide to the Art of Socratic Questioning*,
+   Foundation for Critical Thinking, 2006. — 소크라테스 질문 6유형 분류체계
+   (명확화 / 전제 탐구 / 증거 탐구 / 대안 관점 / 함의 탐구 / 질문에 대한 질문).
+   https://www.criticalthinking.org/files/SocraticQuestioning2006.pdf
+2. S. Ronfard et al., "Question-Asking in Childhood", — 아동 질문 능력의 4가지
+   구성요소(개시·구성·표현·응답 평가와 후속 질문). 이 플레이북의 학습자 모델과
+   품질 분류(실천 4, 21)의 이론적 기반.
+   https://www.bu.edu/cdl/files/2013/05/QuestionAskinginChildhood.pdf
+3. C. Causey, "Student-generated questions: An exploration of an instructional
+   intervention", *Learning and Instruction*, 2024. — 학생이 스스로 질문을 생성하는
+   연습이 비판적 사고와 깊은 학습을 기른다는 근거.
+   https://www.sciencedirect.com/science/article/abs/pii/S1871187124001469
+4. Right Question Institute, "Research on the Impact of Student Questions on
+   Learning". — 학생 질문이 학습 성과에 미치는 영향 연구 정리.
+   https://rightquestion.org/resources/research-on-the-impact-of-student-questions-on-learning/
+5. B. B. Mahoney, "Learning to think critically through Socratic dialogue", 2023. —
+   소크라테스 대화 수업이 비판적 사고를 발달시킨다는 평가 연구.
+   https://www.sciencedirect.com/science/article/pii/S1871187123001906
+6. C. Katsara, "How to use Socratic questioning in order to promote adults'
+   self-directed learning", Maastricht University, 2019.
+   https://cris.maastrichtuniversity.nl/files/75771302/Wite_2019_how_to_use_Socratic_questioning.pdf
+
+**KG 그라운딩·환각 감소**
+
+7. G. Agrawal et al., "Can Knowledge Graphs Reduce Hallucinations in LLMs? :
+   A Survey", 2024. — KG 기반 환각 탐지·완화 방법론 총망라. §1.3 핵심 패턴의
+   근거.
+8. M. Ali et al., "Ontology-grounded knowledge graphs for mitigating hallucinations
+   in LLMs for clinical question answering", *Journal of Biomedical Informatics*,
+   2026. — 온톨로지 그라운딩 KG 가 독립 모델의 환각을 제거함을 보인 대표 사례.
+9. M. Dolci et al., "Reducing LLM Hallucinations with Knowledge Graphs: A Survey",
+   TU Wien, 2026.
+10. L. Pusch et al., "Combining LLMs and Knowledge Graphs to Reduce Hallucinations
+    in Biomedical Question Answering", 2024. https://arxiv.org/pdf/2409.04181
+11. D. Edge et al., "GraphRAG", Microsoft, 2024/2025; "Graph RAG in the Wild:
+    Insights and Best Practices from Real-World Applications", *Semantic Web
+    Journal*. — 서브그래프 검색(실천 8)과 하이브리드 검색(실천 10)의 실무 근거.
+12. Neo4j Developer Guides, "RAG tutorial: How to build a RAG system on a knowledge
+    graph". https://neo4j.com/blog/developer/rag-tutorial/
+
+**아동 교육 AI 안전**
+
+13. R. Hazra et al., "SAFETUTORS: Benchmarking Pedagogical Safety in AI Tutoring
+    Systems", EMNLP Findings 2026. — AI 튜터의 교육적 안전성 평가.
+    https://aclanthology.org/2026.findings-emnlp.1917.pdf
+14. W. Levonian et al., "Designing Safe and Relevant Generative Chats for Math
+    Learning in Intelligent Tutoring Systems", EDM 2025. — 수학 튜터에서의 안전한
+    대화 설계.
+15. M. Burns, "What the research shows about generative AI in tutoring",
+    Brookings Institution. — 생성형 AI 튜터링의 증거 기반.
+
+---
+
+*이 플레이북의 실천들은 위 문헌의 방법론을 아동 교육·질문 코칭 맥락에 맞게
+적용한 것이다. 분류체계(소크라테스 6유형)와 질문 품질 사다리(Bloom 류)는 교육학의
+확립된 분류이며, 서브그래프 그라운딩과 생성 후 검증은 KG-RAG 문헌의 확립된
+방법이다. 두 축의 결합(질문 능력이라는 목표에 KG 그라운딩을 적용)은 이 문서의
+권고 사항이다.*
