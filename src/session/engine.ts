@@ -130,8 +130,10 @@ export class SocraticSession {
     let leakCheck = { passed: false, violations: [] as unknown[], attempts: 0 };
     let faithfulness = { passed: false, reasons: [] as string[] };
     let fallbackUsed = false;
+    let lastGenerationError: string | undefined;
 
-    // 7. 검증 루프: 최대 2회 생성, 실패 시 한 단 아래 폴백 질문
+    // 7. 검증 루프: 최대 2회 생성, 실패 시 한 단 아래 폴백 질문.
+    // LLM 호출 예외(빈 응답, 파싱 실패, 네트워크)도 폴백으로 처리한다.
     const maxAttempts = 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       leakCheck.attempts = attempt;
@@ -143,7 +145,14 @@ export class SocraticSession {
         scaffoldMove,
         previousQuestion: this.lastQuestion,
       };
-      const candidate = await this.llm.generateQuestion(ctx);
+
+      let candidate: GeneratedQuestion;
+      try {
+        candidate = await this.llm.generateQuestion(ctx);
+      } catch (e) {
+        lastGenerationError = (e as Error).message;
+        continue;
+      }
 
       const leak = checkLeak(candidate.nextQuestion, subgraph.withheld, [
         subgraph.conceptName,
@@ -203,8 +212,8 @@ export class SocraticSession {
       leakCheck,
       faithfulness,
       fallbackUsed,
+      generationError: lastGenerationError,
     });
-
     return {
       turn,
       conceptId: effectiveConceptId,

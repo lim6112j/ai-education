@@ -39,14 +39,23 @@ npm run typecheck          # 엄격 타입체크
 
 ### 실제 LLM 사용
 
-기본은 API 키 없이 동작하는 **결정적 Mock LLM**이다. 실제 Claude 를 쓰려면:
+기본은 API 키 없이 동작하는 **결정적 Mock LLM**이다. 실제 모델을 쓰려면:
 
 ```bash
-ANTHROPIC_API_KEY=... npm run demo
+# OpenRouter (기본 모델: glm-5.3-flash)
+OPENROUTER_API_KEY=... npm run demo
+
+# Anthropic Claude
+OPENROUTER_API_KEY= ANTHROPIC_API_KEY=... npm run demo
 ```
 
-키가 있으면 자동으로 `AnthropicLlmClient`가 선택된다. 모델은
-`ANTHROPIC_MODEL`로 오버라이드 가능(기본 `claude-sonnet-4-5-20250929`).
+클라이언트 선택 우선순위: **OpenRouter > Anthropic > Mock**.
+모델 오버라이드: `OPENROUTER_MODEL`, `ANTHROPIC_MODEL`.
+
+> **프록시 환경 주의:** Node 22 의 내장 fetch(undici)는 `http_proxy`/`https_proxy`
+> 환경변수를 지원하지 않아 직접 DNS 조회가 실패한다. 이 레포에는 CONNECT 터널로
+> 프록시를 통과하는 fetch 대체 구현(`src/generation/proxyFetch.ts`)이 포함되어
+> 있어 프록시 환경에서도 그대로 동작한다. 프록시가 없으면 전역 fetch 를 쓴다.
 
 ## 아키텍처
 
@@ -108,6 +117,11 @@ tests/              22개 단위/E2E 테스트
 - **의미 검사(2단계) 미구현**: 의역·완곡한 누출은 판정 LLM 이 필요한데, 본
   프로토타입에서는 결정적 1차 필터만 구현했다. 플레이북 실천 18 참조.
 - **규칙 기반 분류기**: 키워드 휴리스틱. LLM 분류기로 교체 가능한 인터페이스.
+- **메타데이터는 LLM 이 채우지 않는다**: `glm-5.3-flash` 등 reasoning 모델은
+  JSON 구조화 출력 계약을 지키지 못한다(키 하나만 채우고 내부 추론을 값에
+  쏟아냄). 따라서 모델은 **질문 문장만** 생성하고, 분류·사다리 단·인용 노드는
+  `completeGeneratedQuestion()` 이 그래프에서 결정적으로 채운다. 이 방식은
+  신빙성 검증(실천 19)의 전제이기도 하다.
 
 ## 다음 단계
 

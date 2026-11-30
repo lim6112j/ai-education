@@ -82,6 +82,8 @@ export interface TurnLogRecord {
   leakCheck: { passed: boolean; violations: unknown[]; attempts: number };
   faithfulness: { passed: boolean; reasons: string[] };
   fallbackUsed: boolean;
+  /** LLM 생성 실패 사유 (폴백 원인 기록용) */
+  generationError?: string;
 }
 
 export interface SessionLogger {

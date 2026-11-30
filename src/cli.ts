@@ -9,7 +9,7 @@ import * as readline from 'node:readline';
 import { appendFileSync } from 'node:fs';
 import { buildSeedGraph } from './graph/seed.js';
 import { conceptName } from './session/engine.js';
-import { createLlmClient } from './generation/anthropic.js';
+import { createLlmClient } from './generation/openrouter.js';
 import { SocraticSession } from './session/engine.js';
 import { JsonLinesLogger } from './session/classifier.js';
 

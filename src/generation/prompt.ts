@@ -18,6 +18,7 @@ export function buildSystemPrompt(gradeBand: number): string {
     '[필수]',
     '- 아이의 발화를 [검색된 서브그래프]의 사다리에서 분류하라.',
     '- 목표 단 또는 한 단 아래의 질문 유형 중 하나로 질문을 던져라.',
+    '- nextQuestion 은 질문 **한 개** 만 담아라. 여러 질문을 연달아 쓰지 마라.',
     '- 출력은 반드시 지정된 JSON 형식만 사용하고, citedNodeIds에 근거 노드 ID를 넣어라.',
     '',
     '[렌더링 제약]',

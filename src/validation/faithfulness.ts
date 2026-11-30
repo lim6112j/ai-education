@@ -25,10 +25,27 @@ export function checkFaithfulness(
   if (generated.citedNodeIds.length === 0) {
     reasons.push('cited_node_ids 가 비어 있다 (근거 없는 질문)');
   } else {
-    for (const id of generated.citedNodeIds) {
-      if (!subgraphNodeIds.has(id)) {
-        reasons.push(`인용 노드 ${id} 가 검색된 서브그래프에 없다`);
+    const unresolved: string[] = [];
+    for (const rawId of generated.citedNodeIds) {
+      if (subgraphNodeIds.has(rawId)) continue;
+      // 모델이 "개념:집합" 형태로 라벨을 붙여 반환하는 경우, 라벨을 벗긴 ID 로 재시도
+      const stripped = rawId.includes(':') ? rawId.slice(rawId.indexOf(':') + 1).trim() : rawId;
+      if (subgraphNodeIds.has(stripped)) continue;
+      // 개념명으로도 조회 시도
+      const byName = subgraph.prerequisites.find((p) => p.name === stripped)?.id;
+      if (byName && subgraphNodeIds.has(byName)) continue;
+      if (stripped === subgraph.conceptName) continue;
+      // "사다리:2단-이해" 형태 → 사다리 단/유형 존재 확인
+      const rungMatch = stripped.match(/^(\d+)단-(.+)$/);
+      if (rungMatch) {
+        const lvl = Number(rungMatch[1]);
+        const typeName = rungMatch[2];
+        if (subgraph.ladder.some((r) => r.level === lvl && r.typeName === typeName)) continue;
       }
+      unresolved.push(rawId);
+    }
+    if (unresolved.length > 0) {
+      reasons.push(`인용 노드 ${unresolved.join(', ')} 가 검색된 서브그래프에 없다`);
     }
   }
 

@@ -29,7 +29,45 @@ export interface GenerationContext {
   previousQuestion?: string;
 }
 
+/**
+ * LLM 이 생성하는 것: 질문 **텍스트**.
+ *
+ * 구조화 출력(분류·사다리 단·인용 노드)은 LLM 이 unreliable 한 경우가 많으므로
+ * (glm-5.3-flash 등 reasoning 모델은 JSON 계약을 지키지 못함) 메타데이터는
+ * 그래프에서 결정적으로 채우고, 모델은 질문 문장만 생성하게 한다.
+ */
+export interface GeneratedQuestionText {
+  nextQuestion: string;
+}
+
 export interface LlmClient {
   readonly name: string;
   generateQuestion(ctx: GenerationContext): Promise<GeneratedQuestion>;
+}
+
+/**
+ * LLM 출력에 우리가 결정적으로 메타데이터를 채워 완전한 계약으로 만든다.
+ * (플레이북 실천 16의 인용은 그래프에서 온다)
+ */
+export function completeGeneratedQuestion(
+  text: GeneratedQuestionText,
+  ctx: GenerationContext,
+): GeneratedQuestion {
+  const rung =
+    ctx.subgraph.ladder.find((r) => r.level === ctx.targetLevel) ??
+    ctx.subgraph.ladder.find((r) => r.level === ctx.targetLevel - 1) ??
+    ctx.subgraph.ladder[0];
+
+  const citedNodeIds = [ctx.subgraph.conceptId];
+  if (rung) citedNodeIds.push(rung.typeId);
+  for (const p of ctx.subgraph.prerequisites.slice(0, 2)) citedNodeIds.push(p.id);
+
+  return {
+    studentQuestionClassification: rung
+      ? { type: rung.typeName, level: rung.level }
+      : { type: ctx.childClassification.type, level: ctx.childClassification.level },
+    scaffoldMove: ctx.scaffoldMove,
+    nextQuestion: text.nextQuestion.trim(),
+    citedNodeIds,
+  };
 }
