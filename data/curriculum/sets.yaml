@@ -1,0 +1,91 @@
+# 집합 도메인 개념 인덱스 — 스펙 §5.1
+# target_answer = 이 개념에서 AI 가 절대 말하면 안 되는 한 문장.
+# 정의가 아닐 수 있다(empty-set 은 명제). "여기서 아이가 도달해야 할 문장"을 고른다.
+domain: sets
+title: 수학의 집합
+grade_range: [5, 6]
+
+concepts:
+  - id: set
+    name: 집합
+    grade: 5
+    aliases: [모임]
+    target_answer: 집합은 잘 정해진 모임이다
+
+  - id: element
+    name: 원소
+    grade: 5
+    aliases: [성분]
+    target_answer: 원소는 집합을 이루는 각각의 대상이다
+
+  - id: listing-method
+    name: 원소나열법
+    grade: 5
+    aliases: [나열법]
+    target_answer: 원소나열법은 원소를 중괄호 안에 하나하나 나열하는 방법이다
+
+  - id: condition-method
+    name: 조건제시법
+    grade: 6
+    aliases: [조건제시]
+    target_answer: 조건제시법은 원소가 되기 위한 조건으로 집합을 나타내는 방법이다
+
+  - id: cardinality
+    name: 집합의 크기
+    grade: 6
+    aliases: [기수, 원소의 개수]
+    target_answer: 집합의 크기는 서로 다른 원소의 개수이다
+
+  - id: subset
+    name: 부분집합
+    grade: 6
+    aliases: [부분 집합]
+    target_answer: A의 모든 원소가 B의 원소이면 A는 B의 부분집합이다
+
+  - id: proper-subset
+    name: 진부분집합
+    grade: 6
+    aliases: [진 부분집합]
+    target_answer: A가 B의 부분집합이면서 A와 B가 다르면 A는 B의 진부분집합이다
+
+  - id: intersection
+    name: 교집합
+    grade: 6
+    aliases: ["∩"]
+    target_answer: 교집합은 두 집합에 공통으로 속하는 원소들의 모임이다
+
+  - id: union
+    name: 합집합
+    grade: 6
+    aliases: ["∪"]
+    target_answer: 합집합은 두 집합의 모든 원소를 모은 집합이다
+
+  - id: difference
+    name: 차집합
+    grade: 6
+    aliases: []
+    target_answer: 차집합 A-B는 A의 원소 중 B에 속하지 않는 원소들의 모임이다
+
+  - id: complement
+    name: 여집합
+    grade: 6
+    aliases: []
+    target_answer: 여집합은 전체집합에서 그 집합에 속하지 않는 원소들의 모임이다
+
+  - id: universal-set
+    name: 전체집합
+    grade: 6
+    aliases: [전체 집합]
+    target_answer: 전체집합은 문제에서 다루는 모든 원소를 모은 집합이다
+
+  - id: empty-set
+    name: 공집합
+    grade: 6
+    aliases: [빈집합]
+    target_answer: 공집합은 모든 집합의 부분집합이다
+
+  - id: venn-diagram
+    name: 벤 다이어그램
+    grade: 5
+    aliases: [벤다이어그램, 벤그림]
+    target_answer: 벤 다이어그램은 집합을 도형으로 나타내는 방법이다

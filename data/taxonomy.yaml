@@ -1,0 +1,17 @@
+# 전역 질문 분류체계 — 도메인과 무관하게 한 번만 저작한다 (스펙 §5.1).
+# 품질 사다리(Bloom 류) 5단 + 소크라테스 질문 6유형(Paul & Elder).
+
+question_types:
+  - { id: recall,    name: 회상, level: 1 }
+  - { id: understand, name: 이해, level: 2 }
+  - { id: apply,     name: 적용, level: 3 }
+  - { id: analyze,   name: 분석, level: 4 }
+  - { id: evaluate,  name: 평가, level: 5 }
+
+strategies:
+  - { id: clarify,     name: 명확화 질문 }
+  - { id: assumption,  name: 전제 탐구 질문 }
+  - { id: evidence,    name: 증거 탐구 질문 }
+  - { id: alternative, name: 대안 관점 질문 }
+  - { id: implication, name: 함의 탐구 질문 }
+  - { id: meta,        name: 질문에 대한 질문 }
