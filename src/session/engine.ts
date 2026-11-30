@@ -142,7 +142,7 @@ export class SocraticSession {
     const stagnationDetected = recent.length === STAGNATION_THRESHOLD && new Set(recent).size === 1;
 
     // 3. 아이가 목표 문장에 도달했는가 — 판정하지 않고 메타 질문
-    if (detectReachedTarget(childUtterance, context.targetAnswer)) {
+    if (detectReachedTarget(childUtterance, context.targetAnswer, [context.conceptName, ...context.conceptAliases])) {
       return this.finish({
         turn, at, childUtterance, conceptId,
         aiMessage: REACHED_QUESTION, scaffoldMove: this.nextScaffoldMove(stagnationDetected),

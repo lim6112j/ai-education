@@ -41,6 +41,12 @@ describe('MockLlmClient', () => {
     expect(turn.question).toBe(templateQuestion('부분집합', 3));
   });
 
+  it('레벨 2 템플릿이 개념명+조사로 6자를 겹치지 않는다 (오탐 방지)', async () => {
+    const target = 'A가 B의 부분집합이면서 A와 B가 다르면 A는 B의 진부분집합이다';
+    const verdict = await new MockLlmClient().judge(target, templateQuestion('진부분집합', 2));
+    expect(verdict.leaks).toBe(false);
+  });
+
   it('판정 stub 은 target_answer 와 6자 이상 겹치면 누출로 본다', async () => {
     const client = new MockLlmClient();
     const leak = await client.judge('공집합은 모든 집합의 부분집합이다', '공집합도 모든 집합의 부분집합일까?');

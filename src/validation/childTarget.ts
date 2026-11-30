@@ -11,10 +11,25 @@ import { longestCommonSubstring, normalizeText } from './text.js';
 /** 목표 문장 도달로 보는 최소 공통 길이 */
 export const REACHED_MIN_CHARS = 6;
 
-/** 정규화 후 최장 공통 부분 문자열이 충분히 길면 도달로 본다. */
-export function detectReachedTarget(utterance: string, targetAnswer: string): boolean {
-  const said = normalizeText(utterance);
-  const target = normalizeText(targetAnswer);
+/** 개념명·별칭을 제거한다 — 공유 어휘가 "도달"로 오판되는 것을 막는다(옛 leakGuard 와 같은 이유). */
+function stripTerms(text: string, ignoreTerms: readonly string[]): string {
+  let out = normalizeText(text);
+  for (const term of ignoreTerms) {
+    const t = normalizeText(term);
+    if (t.length === 0) continue;
+    out = out.split(t).join('');
+  }
+  return out;
+}
+
+/** 정규화 후 개념명을 뺀 최장 공통 부분 문자열이 충분히 길면 도달로 본다. */
+export function detectReachedTarget(
+  utterance: string,
+  targetAnswer: string,
+  ignoreTerms: readonly string[] = [],
+): boolean {
+  const said = stripTerms(utterance, ignoreTerms);
+  const target = stripTerms(targetAnswer, ignoreTerms);
   if (said.length < REACHED_MIN_CHARS || target.length < REACHED_MIN_CHARS) return false;
   return longestCommonSubstring(said, target).length >= REACHED_MIN_CHARS;
 }

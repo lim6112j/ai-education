@@ -9,7 +9,7 @@ import { longestCommonSubstring, normalizeText } from '../validation/text.js';
 
 const TEMPLATES: ReadonlyArray<(concept: string) => string> = [
   (c) => `${c}에 대해 네가 아는 걸 하나 말해 볼까?`,
-  (c) => `${c}이 왜 필요하다고 생각해?`,
+  (c) => `${c}에 대해 왜 필요하다고 생각해?`,
   (c) => `${c}을 쓸 수 있는 예를 하나 찾아볼까?`,
   (c) => `${c}과 비슷해 보이는 것과 무엇이 다를까?`,
   (c) => `${c}을 배우면 어디에 쓸 수 있을까?`,

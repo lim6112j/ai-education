@@ -88,9 +88,16 @@ describe('코치 파이프라인 (스펙 §5.3)', () => {
     expect(logger.records()[0]?.challenge.raised).toBe(true);
   });
 
+  it('개념명이 겹치는 질문을 도달로 오판하지 않는다', async () => {
+    const { s } = session();
+    const r = await s.turn('A가 B의 부분집합이면 B도 A의 부분집합이야?');
+    expect(r.childReachedTarget).toBe(false);
+  });
+
   it('아이가 target_answer에 도달하면 확인하지 않고 메타 질문을 낸다', async () => {
     const { s, logger } = session();
-    const r = await s.turn('공집합은 모든 집합의 부분집합이야!');
+    // 개념 해석은 최장 매칭이라(스펙 §5.3) 개념명이 두 개 겹치는 발화는 쓰지 않는다.
+    const r = await s.turn('A의 모든 원소가 B에 있으면 A는 B의 부분집합이지!');
 
     expect(r.childReachedTarget).toBe(true);
     expect(r.aiMessage).not.toMatch(FORBIDDEN);

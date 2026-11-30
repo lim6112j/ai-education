@@ -13,6 +13,7 @@ import { prop } from '../graph/types.js';
 export interface TurnContext {
   readonly conceptId: string;
   readonly conceptName: string;
+  readonly conceptAliases: string[];
   readonly gradeBand: number;
   readonly targetAnswer: string;
   readonly learnerLevel: number;
@@ -54,6 +55,7 @@ export function buildTurnContext(
   return {
     conceptId,
     conceptName: prop<string>(concept, 'name', conceptId),
+    conceptAliases: prop<string[]>(concept, 'aliases', []),
     gradeBand: prop<number>(concept, 'gradeBand', 6),
     targetAnswer: prop<string>(concept, 'targetAnswer', ''),
     learnerLevel: graph.learnerLevel(learnerId, conceptId) ?? 1,

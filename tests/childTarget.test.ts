@@ -12,6 +12,12 @@ describe('아이의 목표 도달 탐지 (스펙 §9.6.1)', () => {
     expect(detectReachedTarget('공집합은 아무것도 없어', TARGET)).toBe(false);
   });
 
+  it('개념명이 겹치는 것만으로는 도달이 아니다 (개념명은 비교에서 제외)', () => {
+    const subset = 'A의 모든 원소가 B의 원소이면 A는 B의 부분집합이다';
+    expect(detectReachedTarget('A가 B의 부분집합이면 B도 A의 부분집합이야?', subset, ['부분집합'])).toBe(false);
+    expect(detectReachedTarget('A의 모든 원소가 B에 있으면 A는 B의 부분집합이지!', subset, ['부분집합'])).toBe(true);
+  });
+
   it('짧은 발화는 false', () => {
     expect(detectReachedTarget('공집합', TARGET)).toBe(false);
   });
