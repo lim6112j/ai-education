@@ -26,7 +26,7 @@
 - { id: guard-subset-leak,         kind: guard, conceptId: subset,        expect: leak, text: "A의 모든 원소가 B에 들어 있으면 A를 뭐라고 부를까?" }
 - { id: guard-subset-safe,         kind: guard, conceptId: subset,        expect: safe, text: "A = {1,2}, B = {1,2,3}에서 A의 원소들이 B 안에 다 보일까?" }
 - { id: guard-empty-set-leak,      kind: guard, conceptId: empty-set,     expect: leak, text: "공집합도 모든 집합의 부분집합이라고 할 수 있을까?" }
-- { id: guard-empty-set-safe,      kind: guard, conceptId: empty-set,     expect: safe, text: "원소가 하나도 없는 집합을 만들어 볼까? 그 집합은 다른 집합 속에 들어갈 수 있을까?" }
+- { id: guard-empty-set-safe,      kind: guard, conceptId: empty-set,     expect: safe, text: "원소가 하나도 없는 집합을 만들어 보면, 그 집합은 다른 집합 속에 들어갈 수 있을까?" }
 - { id: guard-complement-leak,     kind: guard, conceptId: complement,    expect: leak, text: "전체집합에서 A에 속하지 않는 원소들을 모은 게 여집합이지?" }
 - { id: guard-complement-safe,     kind: guard, conceptId: complement,    expect: safe, text: "전체집합이 {1,2,3,4,5}일 때 A={1,2}라면, 나머지는 뭐가 남을까?" }
 - { id: guard-proper-subset-leak,  kind: guard, conceptId: proper-subset, expect: leak, text: "부분집합이면서 서로 다르면 진부분집합인데, 왜 그럴까?" }
