@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { SocraticSession } from '../src/session/engine.js';
+import { InMemoryLogger } from '../src/session/classifier.js';
+import { MockLlmClient, templateQuestion } from '../src/generation/mockLlm.js';
+import type { GenerationContext, GeneratedTurn, LlmClient } from '../src/generation/llm.js';
+import type { JudgeVerdict } from '../src/validation/premiseGuard.js';
+import { buildTestGraph } from './helpers.js';
+
+const NOW = () => '2026-11-30T00:00:00Z';
+const FORBIDDEN = /맞아|맞습니다|틀렸|틀려|정답/;
+
+function session(llm: LlmClient = new MockLlmClient()) {
+  const { graph, taxonomy } = buildTestGraph();
+  const logger = new InMemoryLogger();
+  return {
+    graph,
+    logger,
+    s: new SocraticSession(graph, {
+      sessionId: 'test', learnerId: 'learner-demo', taxonomy, llm, logger, now: NOW,
+    }),
+  };
+}
+
+/** 생성은 정상, 판정만 실패하는 클라이언트 */
+const judgeThrows: LlmClient = {
+  name: 'judge-throws',
+  generateQuestion: async (): Promise<GeneratedTurn> => ({ question: '원소를 하나씩 짚어 볼까?' }),
+  judge: async (): Promise<JudgeVerdict> => {
+    throw new Error('timeout');
+  },
+};
+
+describe('코치 파이프라인 (스펙 §5.3)', () => {
+  it('개념이 없는 발화는 확인 질문으로 끝나고 학습자 모델을 건드리지 않는다', async () => {
+    const { s, logger, graph } = session();
+    const r = await s.turn('왜 그런 거야?');
+
+    expect(r.conceptId).toBeNull();
+    expect(r.fallbackReason).toBe('unresolved');
+    expect((r.aiMessage.match(/[?？]/g) ?? []).length).toBe(1);
+    expect(logger.records()).toHaveLength(1);
+    expect(graph.learnerLevels('learner-demo')).toEqual({});
+  });
+
+  it('정상 턴은 가드를 통과하고 target_answer를 로그에 남긴다', async () => {
+    const { s, logger } = session();
+    const r = await s.turn('부분집합이 뭐야?');
+
+    expect(r.premisePassed).toBe(true);
+    expect(r.scopePassed).toBe(true);
+    expect((r.aiMessage.match(/[?？]/g) ?? []).length).toBe(1);
+    expect(logger.records()[0]?.targetAnswer).toBe('A의 모든 원소가 B의 원소이면 A는 B의 부분집합이다');
+  });
+
+  it('판정자가 죽으면 fail-closed 로 템플릿 폴백을 낸다', async () => {
+    const { s } = session(judgeThrows);
+    const r = await s.turn('부분집합이 뭐야?');
+
+    expect(r.fallbackUsed).toBe(true);
+    expect(r.fallbackReason).toBe('judge_unavailable');
+    expect(r.aiMessage).toBe(templateQuestion('부분집합', 1));
+  });
+
+  it('스캐폴딩 무브가 순환하고, 정체 턴에서는 메타인지 코칭이다', async () => {
+    const { s } = session();
+    const first = await s.turn('부분집합이 뭐야?');
+    const second = await s.turn('부분집합에 대해 궁금한 게 있어');
+    const third = await s.turn('부분집합을 어떻게 찾아?');
+
+    expect([first.scaffoldMove, second.scaffoldMove, third.scaffoldMove]).toEqual([
+      '모범 제시', '변형 유도', '메타인지 코칭',
+    ]);
+
+    const { s: stagnant } = session();
+    await stagnant.turn('부분집합이 뭐야?');
+    await stagnant.turn('부분집합이 뭐야?');
+    const stuck = await stagnant.turn('부분집합이 뭐야?');
+    expect(stuck.stagnationDetected).toBe(true);
+    expect(stuck.scaffoldMove).toBe('메타인지 코칭');
+  });
+
+  it('아이의 이의 제기에는 판정 없이 검증만 요구한다', async () => {
+    const { s, logger } = session();
+    const r = await s.turn('선생님 그거 틀린 것 같은데요');
+
+    expect(r.challengeRaised).toBe(true);
+    expect(r.aiMessage).not.toMatch(FORBIDDEN);
+    expect(logger.records()[0]?.challenge.raised).toBe(true);
+  });
+
+  it('아이가 target_answer에 도달하면 확인하지 않고 메타 질문을 낸다', async () => {
+    const { s, logger } = session();
+    const r = await s.turn('공집합은 모든 집합의 부분집합이야!');
+
+    expect(r.childReachedTarget).toBe(true);
+    expect(r.aiMessage).not.toMatch(FORBIDDEN);
+    expect(logger.records()[0]?.childReachedTarget).toBe(true);
+  });
+});

@@ -1,89 +1,68 @@
 /**
  * 아이 발화 분류기 + 세션 로거.
- * 분류기: 규칙 기반 휴리스틱(기본) — LLM 분류기로 교체 가능한 인터페이스.
- * 로거: 구조화 JSON Lines (플레이북 실천 12/26 대응).
+ *
+ * 오개념 대조는 사라졌다(오개념 노드가 데이터에서 제거됨). 남은 것은 규칙 기반
+ * 질문 수준 분류와, 스펙 §5.7 의 로그 스키마이다.
  */
 
-import type { GraphNode } from '../graph/types.js';
-import { prop } from '../graph/types.js';
-import type { InMemoryGraph } from '../graph/store.js';
-
 export interface ChildClassification {
-  type: string;
-  level: number;
-  /** 탐지된 오개념 노드 ID */
-  misconceptionIds: string[];
+  readonly type: string;
+  readonly level: number;
 }
 
 export interface ChildClassifier {
-  classify(graph: InMemoryGraph, conceptId: string, utterance: string): ChildClassification;
+  classify(utterance: string): ChildClassification;
 }
 
-/** 규칙 기반 분류기: 한국어 질문 패턴 → 사다리 단 + 오개념 키워드 매칭 */
+/** 한국어 질문 패턴 → 품질 수준(1~5). LLM 분류기로 교체 가능한 인터페이스. */
 export class RuleBasedClassifier implements ChildClassifier {
-  classify(graph: InMemoryGraph, conceptId: string, utterance: string): ChildClassification {
+  classify(utterance: string): ChildClassification {
     const text = utterance.replace(/\s+/g, '');
 
-    let type = '이해';
-    let level = 2;
-
     if (/왜필요|왜써|왜배|어디에|쓸모|유용|만약|라면|더좋|어떤게더/.test(text)) {
-      type = '평가'; level = 5;
-    } else if (/차이|다른점|비교|언제같|같을까|다를까/.test(text)) {
-      type = '분석'; level = 4;
-    } else if (/어떻게|구해|풀어|나타내|적용|써볼|찾아/.test(text)) {
-      type = '적용'; level = 3;
-    } else if (/뭐야|무엇|이란|뜻이|의미/.test(text)) {
-      type = '회상'; level = 1;
+      return { type: '평가', level: 5 };
     }
-
-    // 오개념 탐지: 오개념 설명의 핵심 어구와 발화가 겹치면 탐지
-    const misconceptionIds: string[] = [];
-    for (const e of graph.inEdges(conceptId, 'ABOUT')) {
-      const node: GraphNode = graph.mustNode(e.from);
-      const desc = prop<string>(node, 'description', '');
-      if (overlap(text, desc)) misconceptionIds.push(node.id);
+    if (/차이|다른점|비교|언제같|같을까|다를까/.test(text)) {
+      return { type: '분석', level: 4 };
     }
-
-    return { type, level, misconceptionIds };
+    if (/어떻게|구해|풀어|나타내|적용|써볼|찾아/.test(text)) {
+      return { type: '적용', level: 3 };
+    }
+    if (/뭐야|무엇|이란|뜻이|의미/.test(text)) {
+      return { type: '회상', level: 1 };
+    }
+    return { type: '이해', level: 2 };
   }
 }
 
-/** 오개념 설명과 발화의 2-gram 겹침 비율로 탐지 (임계값 0.3) */
-function overlap(utterance: string, misconception: string): boolean {
-  const norm = (s: string) => s.replace(/[\s.,!?]/g, '');
-  const u = norm(utterance);
-  const m = norm(misconception);
-  if (u.length < 4 || m.length < 4) return false;
-  const uGrams = new Set<string>();
-  for (let i = 0; i + 2 <= u.length; i++) uGrams.add(u.slice(i, i + 2));
-  const mGrams: string[] = [];
-  for (let i = 0; i + 2 <= m.length; i++) mGrams.push(m.slice(i, i + 2));
-  const hit = mGrams.filter((g) => uGrams.has(g)).length;
-  return hit / mGrams.length >= 0.3;
-}
+// ── 로거 (스펙 §5.7) ─────────────────────────────────────────────
 
-// ── 로거 ─────────────────────────────────────────────
+export interface PremiseLog {
+  deterministic: { passed: boolean; rule: string | null; matched: string | null };
+  judge: { leaks: boolean; reason: string; quotedSpan: string; onTopic: boolean } | null;
+  unavailable: boolean;
+}
 
 export interface TurnLogRecord {
   sessionId: string;
   turn: number;
   at: string;
   learnerId: string;
-  conceptId: string;
+  conceptId: string | null;
   learnerLevelBefore: number;
   learnerLevelAfter: number;
   childUtterance: string;
-  childClassification: { type: string; level: number; misconceptionIds: string[] };
-  scaffoldMove: string;
-  retrievedNodeIds: string[];
+  childClassification: ChildClassification;
+  scaffoldMove: string | null;
   generatedQuestion: string;
-  citedNodeIds: string[];
-  leakCheck: { passed: boolean; violations: unknown[]; attempts: number };
-  faithfulness: { passed: boolean; reasons: string[] };
+  /** 가드가 무엇과 대조했는지 — 나중에 차단 사유를 재현하려면 필수 */
+  targetAnswer: string;
+  premiseCheck: PremiseLog | null;
+  scopeCheck: { passed: boolean; reasons: string[] };
   fallbackUsed: boolean;
-  /** LLM 생성 실패 사유 (폴백 원인 기록용) */
-  generationError?: string;
+  fallbackReason: string | null;
+  challenge: { raised: boolean; resolved: boolean };
+  childReachedTarget: boolean;
 }
 
 export interface SessionLogger {
@@ -101,7 +80,7 @@ export class InMemoryLogger implements SessionLogger {
   }
 }
 
-/** 파일 로거: JSON Lines 형식으로 세션별 기록 (플레이북 실천 26) */
+/** 파일 로거: JSON Lines (실천 26) */
 export class JsonLinesLogger implements SessionLogger {
   private readonly sink: (line: string) => void;
   private readonly _records: TurnLogRecord[] = [];
