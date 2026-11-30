@@ -1,1 +1,4 @@
 .stepcode/plans
+node_modules
+dist
+logs

@@ -1,0 +1,21 @@
+{
+  "name": "ontology-grounded-socratic-tutor",
+  "version": "0.1.0",
+  "description": "아동 질문 능력 향상을 위한 온톨로지 그라운딩 소크라테스식 AI 코치 (수학/집합 도메인)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "demo": "tsx src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
