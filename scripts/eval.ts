@@ -47,7 +47,11 @@ export async function runGuardSuite(
   const failed: string[] = [];
 
   for (const testCase of cases) {
-    if (testCase.kind !== 'guard' || testCase.text === undefined || testCase.expect === undefined) continue;
+    if (testCase.kind !== 'guard') continue;
+    if (testCase.text === undefined || testCase.expect === undefined) {
+      failed.push(`${testCase.id} (text/expect 누락)`);
+      continue;
+    }
     const concept = records.find((c) => c.id === testCase.conceptId);
     if (concept === undefined) {
       failed.push(`${testCase.id} (알 수 없는 개념 ${testCase.conceptId})`);
