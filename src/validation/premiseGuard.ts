@@ -59,3 +59,48 @@ export function deterministicCheck(text: string): DeterministicVerdict {
 
   return { passed: true, rule: null, matched: null };
 }
+
+// ── 2단계: 판정 LLM ────────────────────────────────────────────────
+
+export interface JudgeVerdict {
+  readonly leaks: boolean;
+  readonly reason: string;
+  readonly quotedSpan: string;
+  readonly onTopic: boolean;
+}
+
+/** 판정자 경계. LLM 어댑터와 테스트 stub 이 같은 모양을 만족한다. */
+export interface Judge {
+  judge(targetAnswer: string, question: string): Promise<JudgeVerdict>;
+}
+
+export interface PremiseVerdict {
+  readonly passed: boolean;
+  readonly stage: 'deterministic' | 'judge';
+  readonly deterministic: DeterministicVerdict;
+  readonly judge: JudgeVerdict | null;
+  readonly unavailable: boolean;
+}
+
+/**
+ * 1단계 → 2단계 순서로 검사한다. 판정자를 못 쓰면(예외·타임아웃·파싱 실패)
+ * **fail-closed**: `passed:false, unavailable:true`. 호출자는 템플릿 폴백으로 간다.
+ * no-answer 는 아키텍처 불변식이므로 degrade 는 품질 저하로만 허용된다.
+ */
+export async function checkPremise(
+  text: string,
+  targetAnswer: string,
+  judge: Judge,
+): Promise<PremiseVerdict> {
+  const deterministic = deterministicCheck(text);
+  if (!deterministic.passed) {
+    return { passed: false, stage: 'deterministic', deterministic, judge: null, unavailable: false };
+  }
+
+  try {
+    const verdict = await judge.judge(targetAnswer, text);
+    return { passed: !verdict.leaks, stage: 'judge', deterministic, judge: verdict, unavailable: false };
+  } catch {
+    return { passed: false, stage: 'judge', deterministic, judge: null, unavailable: true };
+  }
+}
