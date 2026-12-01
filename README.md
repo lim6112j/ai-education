@@ -36,7 +36,7 @@ AI가 정답을 알려주는 QA 튜터가 아니라, **스스로 질문을 던�
 ```bash
 npm install
 npm run demo -- --script   # 사전 정의 시나리오로 세션 실행
-npm test                   # 61개 테스트
+npm test                   # 71개 테스트
 npm run eval               # 가드 스위트 (키가 있으면 생성 평가 병행)
 npm run typecheck          # 엄격 타입체크 (src + tests + scripts)
 ```
@@ -94,7 +94,7 @@ src/
     engine.ts       한 턴 파이프라인 오케스트레이션
   cli.ts            데모 엔트리포인트
 scripts/eval.ts     가드 스위트 + 생성 평가 리포트
-tests/              61개 테스트 + 픽스처 30건
+tests/              71개 테스트 + 픽스처 30건
 ```
 
 ### 한 턴의 흐름

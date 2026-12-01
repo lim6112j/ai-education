@@ -14,6 +14,8 @@ export type ScaffoldMove = '모범 제시' | '변형 유도' | '메타인지 코
 
 export interface GenerationContext {
   readonly context: TurnContext;
+  /** 세션 내 턴 번호 (1부터). 같은 레벨이 반복될 때 문장 변형에 쓴다. */
+  readonly turn: number;
   readonly childUtterance: string;
   readonly childClassification: { type: string; level: number };
   /** 이번 턴 목표 단 (학습자 단 + 1, 정체 시 학습자 단) */

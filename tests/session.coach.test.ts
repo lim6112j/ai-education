@@ -53,18 +53,68 @@ describe('코치 파이프라인 (스펙 §5.3)', () => {
   });
 
   it('판정자가 죽으면 fail-closed 로 템플릿 폴백을 낸다', async () => {
-    const { s } = session(judgeThrows);
+    const { s, logger } = session(judgeThrows);
     const r = await s.turn('부분집합이 뭐야?');
 
     expect(r.fallbackUsed).toBe(true);
     expect(r.fallbackReason).toBe('judge_unavailable');
-    expect(r.aiMessage).toBe(templateQuestion('부분집합', 1));
+    expect(r.aiMessage).toContain('부분집합');
+    expect(r.aiMessage).not.toBe('원소를 하나씩 짚어 볼까?');
+    expect(logger.records()[0]?.premiseCheck?.judgeError).toContain('timeout');
+  });
+
+  it('생성 실패 사유를 로그에 남긴다 (진단 가능성)', async () => {
+    const failing: LlmClient = {
+      name: 'always-fails',
+      generateQuestion: async () => {
+        throw new Error('OpenRouter truncated before emitting a question');
+      },
+      judge: async () => ({ leaks: false, reason: '', quotedSpan: '', onTopic: true }),
+    };
+    const { s, logger } = session(failing);
+    await s.turn('부분집합이 뭐야?');
+    expect(logger.records()[0]?.generationError).toMatch(/truncated/);
+  });
+
+  it('질문이 아닌 발화는 단을 올리지 않고 질문 형식을 보여준다', async () => {
+    const { s, graph } = session();
+    const r = await s.turn('부분집합은 몰라');
+    expect(graph.learnerLevel('learner-demo', 'subset')).toBeUndefined();
+    expect(r.aiMessage).toMatch(/물어보면|바꿔 말해/);
+    expect((r.aiMessage.match(/[?？]/g) ?? []).length).toBe(1);
+  });
+
+  it('생성이 계속 실패해도 같은 질문을 반복하지 않는다', async () => {
+    const failing: LlmClient = {
+      name: 'always-fails',
+      generateQuestion: async () => {
+        throw new Error('boom');
+      },
+      judge: async () => ({ leaks: false, reason: '', quotedSpan: '', onTopic: true }),
+    };
+    const { s } = session(failing);
+    const messages: string[] = [];
+    for (let i = 0; i < 4; i++) messages.push((await s.turn('몰라')).aiMessage);
+    expect(new Set(messages).size).toBeGreaterThan(1);
+  });
+
+  it('한 번의 "왜" 질문으로 학습자 단이 꼭대기로 뛰지 않는다', async () => {
+    const { s, graph } = session();
+    await s.turn('부분집합이 왜 필요해?');
+    expect(graph.learnerLevel('learner-demo', 'subset') ?? 1).toBeLessThanOrEqual(2);
+  });
+
+  it('정체는 사건이다 — 한 번 발생하면 다음 턴에 반복되지 않는다', async () => {
+    const { s } = session();
+    const flags: boolean[] = [];
+    for (let i = 0; i < 5; i++) flags.push((await s.turn('집합이 뭐야?')).stagnationDetected);
+    expect(flags.filter(Boolean)).toHaveLength(1);
   });
 
   it('스캐폴딩 무브가 순환하고, 정체 턴에서는 메타인지 코칭이다', async () => {
     const { s } = session();
     const first = await s.turn('부분집합이 뭐야?');
-    const second = await s.turn('부분집합에 대해 궁금한 게 있어');
+    const second = await s.turn('부분집합에 대해 궁금한 게 생겼어?');
     const third = await s.turn('부분집합을 어떻게 찾아?');
 
     expect([first.scaffoldMove, second.scaffoldMove, third.scaffoldMove]).toEqual([

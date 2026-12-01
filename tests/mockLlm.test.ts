@@ -10,6 +10,7 @@ const context = buildTurnContext(graph, 'subset', 'learner-demo', taxonomy);
 function ctx(targetLevel: number): GenerationContext {
   return {
     context,
+    turn: 1,
     childUtterance: '부분집합이 뭐야?',
     childClassification: { type: '회상', level: 1 },
     targetLevel,
@@ -38,7 +39,7 @@ describe('레벨별 템플릿 질문 (스펙 §5.8)', () => {
 describe('MockLlmClient', () => {
   it('목표 단의 템플릿을 돌려준다', async () => {
     const turn = await new MockLlmClient().generateQuestion(ctx(3));
-    expect(turn.question).toBe(templateQuestion('부분집합', 3));
+    expect(turn.question).toBe(templateQuestion('부분집합', 3, 1));
   });
 
   it('레벨 2 템플릿이 개념명+조사로 6자를 겹치지 않는다 (오탐 방지)', async () => {

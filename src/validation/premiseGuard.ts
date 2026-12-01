@@ -80,6 +80,8 @@ export interface PremiseVerdict {
   readonly deterministic: DeterministicVerdict;
   readonly judge: JudgeVerdict | null;
   readonly unavailable: boolean;
+  /** 판정자를 못 쓴 사유 — `judge_unavailable` 만으로는 원인을 알 수 없다 */
+  readonly judgeError?: string;
 }
 
 /**
@@ -100,7 +102,14 @@ export async function checkPremise(
   try {
     const verdict = await judge.judge(targetAnswer, text);
     return { passed: !verdict.leaks, stage: 'judge', deterministic, judge: verdict, unavailable: false };
-  } catch {
-    return { passed: false, stage: 'judge', deterministic, judge: null, unavailable: true };
+  } catch (error) {
+    return {
+      passed: false,
+      stage: 'judge',
+      deterministic,
+      judge: null,
+      unavailable: true,
+      judgeError: error instanceof Error ? error.message : String(error),
+    };
   }
 }

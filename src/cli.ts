@@ -51,6 +51,7 @@ async function main(): Promise<void> {
 
   if (scriptMode) {
     for (const utterance of SCRIPTED_CHILD_TURNS) await runTurn(session, utterance);
+    reportSession(logger);
     return;
   }
 
@@ -60,6 +61,7 @@ async function main(): Promise<void> {
       const trimmed = answer.trim();
       if (trimmed === 'quit' || trimmed === 'exit') {
         rl.close();
+        reportSession(logger);
         return;
       }
       if (trimmed.length > 0) await runTurn(session, trimmed);
@@ -67,6 +69,18 @@ async function main(): Promise<void> {
     });
   };
   ask();
+}
+
+/** 폴백이 많으면 사용자가 보는 것은 모델의 질문이 아니라 템플릿이다 — 그 사실을 알린다. */
+function reportSession(logger: JsonLinesLogger): void {
+  const records = logger.records();
+  const fallbacks = records.filter((r) => r.fallbackUsed);
+  const reasons = [...new Set(fallbacks.map((r) => r.fallbackReason ?? '?'))];
+  console.log(`\n세션 요약: ${records.length}턴, 폴백 ${fallbacks.length}건${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`);
+  if (fallbacks.length > 0) {
+    const last = fallbacks.at(-1)?.generationError;
+    if (last) console.log(`  마지막 생성 실패 사유: ${last}`);
+  }
 }
 
 async function runTurn(session: SocraticSession, utterance: string): Promise<void> {

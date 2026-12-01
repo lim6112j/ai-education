@@ -8,6 +8,7 @@
 import type { InMemoryGraph } from '../graph/store.js';
 import type { TaxonomyRecord } from '../graph/curriculum.js';
 import { buildTurnContext, resolveConcept } from '../retrieval/context.js';
+import { prop } from '../graph/types.js';
 import { checkPremise } from '../validation/premiseGuard.js';
 import { checkScope } from '../validation/scopeCheck.js';
 import { detectChallenge, detectReachedTarget } from '../validation/childTarget.js';
@@ -54,7 +55,6 @@ export interface SessionOptions {
   now?: () => string;
 }
 
-const UNRESOLVED_QUESTION = '궁금한 낱말을 하나 말해 줄래?';
 const CHALLENGE_QUESTION = '그걸 어떻게 확인해 볼 수 있을까?';
 const REACHED_QUESTION = '그걸 어떻게 알게 됐는지 말해 줄래?';
 
@@ -119,7 +119,7 @@ export class SocraticSession {
     if (conceptId === undefined) {
       return this.finish({
         turn, at, childUtterance, conceptId: null,
-        aiMessage: UNRESOLVED_QUESTION, scaffoldMove: null,
+        aiMessage: this.unresolvedQuestion(turn), scaffoldMove: null,
         challengeRaised: false, childReachedTarget: false,
         stagnationDetected: false, fallbackUsed: true, fallbackReason: 'unresolved',
         premisePassed: true, scopePassed: true,
@@ -130,16 +130,23 @@ export class SocraticSession {
     const context = buildTurnContext(this.graph, conceptId, this.learnerId, this.taxonomy);
     const levelBefore = context.learnerLevel;
 
-    // 2. 학습자 모델 갱신 + 정체 감지 (실천 21)
-    const mergedLevel = Math.max(levelBefore, classification.level);
-    this.graph.setLearnerLevel(this.learnerId, conceptId, mergedLevel, at);
-    const levelAfter = this.graph.learnerLevel(this.learnerId, conceptId) ?? mergedLevel;
+    // 2. 학습자 모델 갱신 + 정체 감지 (실천 21). 질문이 아닌 발화(level 0)는
+    //    단을 올리지 않는다 — "몰라"로 단이 올라가면 이후 같은 질문만 반복된다.
+    let levelAfter = levelBefore;
+    let stagnationDetected = false;
+    if (classification.level > 0) {
+      // 한 번의 발화로 여러 단을 뛰지 않는다(한 번의 "왜"가 1→5를 만들었다).
+      const mergedLevel = Math.max(levelBefore, Math.min(classification.level, levelBefore + 1));
+      this.graph.setLearnerLevel(this.learnerId, conceptId, mergedLevel, at);
+      levelAfter = this.graph.learnerLevel(this.learnerId, conceptId) ?? mergedLevel;
 
-    const history = this.levelHistory.get(conceptId) ?? [];
-    history.push(mergedLevel);
-    this.levelHistory.set(conceptId, history);
-    const recent = history.slice(-STAGNATION_THRESHOLD);
-    const stagnationDetected = recent.length === STAGNATION_THRESHOLD && new Set(recent).size === 1;
+      // 정체는 래치가 아니라 사건이다: 발동하면 기록을 비워, 이후 매턴 같은 무브가
+      // 반복되지 않게 한다(3턴 뒤에 다시 발동할 수 있다).
+      const history = [...(this.levelHistory.get(conceptId) ?? []), mergedLevel];
+      const recent = history.slice(-STAGNATION_THRESHOLD);
+      stagnationDetected = recent.length === STAGNATION_THRESHOLD && new Set(recent).size === 1;
+      this.levelHistory.set(conceptId, stagnationDetected ? [] : history);
+    }
 
     // 3. 아이가 목표 문장에 도달했는가 — 판정하지 않고 메타 질문
     if (detectReachedTarget(childUtterance, context.targetAnswer, [context.conceptName, ...context.conceptAliases])) {
@@ -148,6 +155,18 @@ export class SocraticSession {
         aiMessage: REACHED_QUESTION, scaffoldMove: this.nextScaffoldMove(stagnationDetected),
         challengeRaised: false, childReachedTarget: true,
         stagnationDetected, fallbackUsed: false, fallbackReason: null,
+        premisePassed: true, scopePassed: true,
+        classification, levelBefore, levelAfter, targetAnswer: context.targetAnswer, premiseCheck: null,
+      });
+    }
+
+    // 3.5 질문이 아닌 발화: 질문 형식을 모범으로 보여주고 단은 건드리지 않는다.
+    if (classification.level === 0) {
+      return this.finish({
+        turn, at, childUtterance, conceptId,
+        aiMessage: this.notAQuestionPrompt(context.conceptName, turn), scaffoldMove: '모범 제시',
+        challengeRaised: false, childReachedTarget: false,
+        stagnationDetected: false, fallbackUsed: false, fallbackReason: null,
         premisePassed: true, scopePassed: true,
         classification, levelBefore, levelAfter, targetAnswer: context.targetAnswer, premiseCheck: null,
       });
@@ -163,12 +182,14 @@ export class SocraticSession {
     let premiseCheck: PremiseLog | null = null;
     let scopeCheck = { passed: false, reasons: [] as string[] };
     let fallbackReason: FallbackReason = null;
+    let generationError: string | undefined;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       let candidate: string;
       try {
         const generated = await this.llm.generateQuestion({
           context,
+          turn,
           childUtterance,
           childClassification: classification,
           targetLevel,
@@ -176,7 +197,8 @@ export class SocraticSession {
           ...(this.lastQuestion === undefined ? {} : { previousQuestion: this.lastQuestion }),
         });
         candidate = generated.question;
-      } catch {
+      } catch (error) {
+        generationError = error instanceof Error ? error.message : String(error);
         fallbackReason = 'generation_error';
         continue;
       }
@@ -186,6 +208,7 @@ export class SocraticSession {
         deterministic: premise.deterministic,
         judge: premise.judge,
         unavailable: premise.unavailable,
+        ...(premise.judgeError === undefined ? {} : { judgeError: premise.judgeError }),
       };
       if (!premise.passed) {
         fallbackReason = premise.unavailable ? 'judge_unavailable' : 'premise_leak';
@@ -203,7 +226,7 @@ export class SocraticSession {
     }
 
     const fallbackUsed = question === undefined;
-    const aiMessage = question ?? templateQuestion(context.conceptName, context.learnerLevel);
+    const aiMessage = question ?? templateQuestion(context.conceptName, context.learnerLevel, turn);
     this.lastQuestion = aiMessage;
 
     return this.finish({
@@ -216,7 +239,36 @@ export class SocraticSession {
       scopePassed: !fallbackUsed,
       classification, levelBefore, levelAfter,
       targetAnswer: context.targetAnswer, premiseCheck,
+      ...(generationError === undefined ? {} : { generationError }),
     });
+  }
+
+  /**
+   * 개념을 못 잡았을 때의 확인 질문. 같은 문장을 계속 되풀이하면 코치가 멍청해 보이므로
+   * 턴에 따라 변형하고, 두 번째부터는 실제 개념 이름을 후보로 제시한다.
+   */
+  private unresolvedQuestion(turn: number): string {
+    const names = this.graph
+      .nodesByLabel('Concept')
+      .slice(0, 3)
+      .map((node) => prop<string>(node, 'name', ''))
+      .filter((name) => name.length > 0);
+    const options = [
+      '궁금한 낱말을 하나 말해 줄래?',
+      names.length >= 2 ? `${names.join('이나 ')} 중에 궁금한 게 있어?` : '어떤 말이 궁금한지 다시 한 번 말해 줄래?',
+      '방금 말한 것 중에 궁금한 낱말이 있었어?',
+    ];
+    return options[turn % options.length] ?? '궁금한 낱말을 하나 말해 줄래?';
+  }
+
+  /** 질문이 아닌 발화에 질문의 모양을 보여준다(실천 14 모범 제시). */
+  private notAQuestionPrompt(conceptName: string, turn: number): string {
+    const options = [
+      `그럼 이렇게 물어보면 어때? "${conceptName}이 뭔지 궁금해" 처럼.`,
+      `네가 궁금한 걸 "${conceptName}은 왜 그럴까"처럼 바꿔 말해 볼까?`,
+      `"${conceptName}에 대해 더 알고 싶어"처럼 말해도 좋아. 무엇이 궁금해?`,
+    ];
+    return options[turn % options.length] ?? options[0] ?? '무엇이 궁금해?';
   }
 
   private nextScaffoldMove(stagnationDetected: boolean): ScaffoldMove {
@@ -244,6 +296,7 @@ export class SocraticSession {
     levelAfter: number;
     targetAnswer: string;
     premiseCheck: PremiseLog | null;
+    generationError?: string;
   }): TurnResult {
     this.logger.log({
       sessionId: this.sessionId,
@@ -262,6 +315,7 @@ export class SocraticSession {
       scopeCheck: { passed: input.scopePassed, reasons: [] },
       fallbackUsed: input.fallbackUsed,
       fallbackReason: input.fallbackReason,
+      ...(input.generationError === undefined ? {} : { generationError: input.generationError }),
       challenge: { raised: input.challengeRaised, resolved: false },
       childReachedTarget: input.childReachedTarget,
     });
@@ -275,6 +329,7 @@ export class SocraticSession {
       scopePassed: input.scopePassed,
       fallbackUsed: input.fallbackUsed,
       fallbackReason: input.fallbackReason,
+      ...(input.generationError === undefined ? {} : { generationError: input.generationError }),
       stagnationDetected: input.stagnationDetected,
       challengeRaised: input.challengeRaised,
       childReachedTarget: input.childReachedTarget,

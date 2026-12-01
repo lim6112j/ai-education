@@ -14,10 +14,17 @@ export interface ChildClassifier {
   classify(utterance: string): ChildClassification;
 }
 
+/** 질문으로 볼 만한 표지. 없으면 "질문 아님"(level 0) — 단을 올리면 안 된다. */
+const QUESTION_MARKERS = /[?？]|뭐|무엇|왜|어떻게|어떤|어디|언제|누구|얼마|몇|무슨|어느|까$|지$|나$|가$|냐$/;
+
 /** 한국어 질문 패턴 → 품질 수준(1~5). LLM 분류기로 교체 가능한 인터페이스. */
 export class RuleBasedClassifier implements ChildClassifier {
   classify(utterance: string): ChildClassification {
     const text = utterance.replace(/\s+/g, '');
+
+    // "몰라", "바보", "말했자나" 같은 발화를 이해(2)로 세면 단이 올라가고
+    // 이후 같은 메타 질문만 반복된다. 질문이 아니면 level 0.
+    if (!QUESTION_MARKERS.test(text)) return { type: '질문 아님', level: 0 };
 
     if (/왜필요|왜써|왜배|어디에|쓸모|유용|만약|라면|더좋|어떤게더/.test(text)) {
       return { type: '평가', level: 5 };
@@ -41,6 +48,7 @@ export interface PremiseLog {
   deterministic: { passed: boolean; rule: string | null; matched: string | null };
   judge: { leaks: boolean; reason: string; quotedSpan: string; onTopic: boolean } | null;
   unavailable: boolean;
+  judgeError?: string;
 }
 
 export interface TurnLogRecord {
@@ -61,6 +69,8 @@ export interface TurnLogRecord {
   scopeCheck: { passed: boolean; reasons: string[] };
   fallbackUsed: boolean;
   fallbackReason: string | null;
+  /** 생성 호출이 실패한 사유 (truncated/HTTP 오류 등) — 폴백 원인 추적용 */
+  generationError?: string;
   challenge: { raised: boolean; resolved: boolean };
   childReachedTarget: boolean;
 }
